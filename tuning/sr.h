@@ -558,50 +558,87 @@ class SRPDE {
 
 
     struct cv_t : public ScalarFieldBase<n_lambda, cv_t> {
-        using Base = ScalarFieldBase<1, cv_t>;
+        using Base = ScalarFieldBase<n_lambda, cv_t>;
         static constexpr int StaticInputSize = n_lambda;
         static constexpr int NestAsRef = 0;
         static constexpr int XprBits = 0;
         using Scalar = double;
         using InputType = Vector<Scalar, StaticInputSize>;
 
+        // Constructors
+        cv_t() noexcept = default;
 
-        void k_fold_split () {
+        cv_t(SRPDE* model, const matrix_t& locs, int k = 5, int seed = random_seed, bool block = false,
+             double buffer = -1.0)
+            : model_(model), locs_(locs),
+              seed_(seed == random_seed ? static_cast<int>(std::random_device()()) : seed),
+              n_(static_cast<int>(locs.rows())) {
+            fdapde_assert(model_ != nullptr && n_ == static_cast<int>(model_->response().rows()));
+            if (block) {
+                fdapde_assert(locs_.cols() >= 2 && k >= 2 && k * k <= n_);
+                k_block_split(k, buffer);   
+            } else {
+                fdapde_assert(k >= 2 && k <= n_);   
+                k_ = k;
+                k_fold_split();
+            }
+        }
 
-            folds_.clear(); // cleaning the folds matrix
-            folds_.reserve(k_); // memory allocation
-            std::vector<int> indices(n_); 
-            std::iota(indices.begin(), indices.end(), 0); // populating the vector with indices from 0 to (n-1)
+        void k_fold_split() {
+            folds_.clear();
+            folds_.reserve(k_);
+            std::vector<int> indices(n_);
+            std::iota(indices.begin(), indices.end(), 0);
             std::mt19937 rng(seed_);
-            std::shuffle(indices.begin(), indices.end(), rng); // shuffling the indeces
-            int base_split_obs = n_/k_;
+            std::shuffle(indices.begin(), indices.end(), rng);
+            int base_split_obs = n_ / k_;
             int remainder = n_ % k_;
 
             int current_offset = 0;
             for (int i = 0; i < k_; i++) {
-                int current_fold_size = base_split_obs + (i < remainder ? 1 : 0); // The  first folds will have an element more 
-                folds_.emplace_back(indices.begin() + current_offset, indices.begin() + current_fold_size + current_offset);
+                int current_fold_size = base_split_obs + (i < remainder ? 1 : 0);   // first folds get one more
+                folds_.emplace_back(indices.begin() + current_offset,
+                                    indices.begin() + current_offset + current_fold_size);
                 current_offset += current_fold_size;
             }
         }
 
-        double mse (const vector_t &x, const vector_t &y) const {
-            Scalar ss = 0.0;
-            for (int i = 0; i < x.size(); i ++) {
-                ss += std::pow((x[i] - y[i]), 2);
+        void k_block_split(const int& grid, const double& buffer) {
+
+            //  ______
+            // |    |    |    |
+            // |6|_7|_8_|
+            // |    |    |    |
+            // |3|_4|_5_|
+            // |    |    |    |
+            // |0|_1|_2_|
+            //
+
+
+            fdapde_assert(buffer < 0.0 && buffer >= 1.0);  // proportion of the length of the edge I want to cut from training
+
+            
+            const double x0 = locs_.col(0).minCoeff(), y0 = locs_.col(1).minCoeff();
+            const double dx = std::max(locs_.col(0).maxCoeff() - x0, std::numeric_limits<double>::min());
+            const double dy = std::max(locs_.col(1).maxCoeff() - y0, std::numeric_limits<double>::min());
+
+            std::vector<std::vector<int>> cells(grid * grid);
+            for (int i = 0; i < n_; ++i) {
+                int cx = std::min(static_cast<int>((locs_(i, 0) - x0) / dx * grid), grid - 1);
+                int cy = std::min(static_cast<int>((locs_(i, 1) - y0) / dy * grid), grid - 1);
+                cells[cy * grid + cx].push_back(i);
             }
-            return ss / x.size();
-        } 
+            folds_.clear();
+            for (auto& c : cells) {
+                if (!c.empty()) folds_.push_back(std::move(c));   // empty cells are not folds
+            }
+            fdapde_assert(folds_.size() >= 2);   // otherwise the training set would be empty
+            k_ = static_cast<int>(folds_.size());
 
-
-        //Constructors
-        cv_t() noexcept = default;
-
-        cv_t(SRPDE* model, int k = 5, int seed = random_seed) : model_(model), k_(k), seed_(seed == random_seed ? std::random_device()() : seed), n_(model->n_obs()) {
-            fdapde_assert(k > 0 && k <= n_);
-            k_fold_split(); 
+            // TODO buffer: remove from each training set the observations closer than buffer to the validation block
         }
 
+        double mse(const vector_t& x, const vector_t& y) const { return (x - y).squaredNorm() / x.size(); }
 
         template <typename InputType_>
             requires(internals::is_subscriptable<InputType_, int>)
@@ -611,24 +648,67 @@ class SRPDE {
         template <typename... LambdaT>
             requires(std::is_convertible_v<LambdaT, double> && ...) && (sizeof...(LambdaT) == StaticInputSize)
         double operator()(LambdaT... lambda) {
-            
-            for (int i = 0; i < k_; i++) {
+            std::array<double, StaticInputSize> lambda_vec {static_cast<double>(lambda)...};
+            if (auto it = mse_cache_.find(lambda_vec); it != mse_cache_.end()) return it->second;
+            const double lam = lambda_vec[0];
 
-                
+            const matrix_t& X_all = locs_;
+            const matrix_t y_all = model_->response();
+            const int n = n_;
+            const Eigen::Index d = X_all.cols();
+            model_->solver_.analyze_data(X_all, y_all, vector_t::Ones(n).asDiagonal());
 
+            double weighted_mse = 0.0;
+            std::size_t total_val = 0;
 
+            for (std::size_t f = 0; f < folds_.size(); ++f) {
+                const std::vector<int>& val = folds_[f];
+                std::vector<bool> is_val(n, false);
+                for (int idx : val) is_val[idx] = true;
+                std::vector<int> train;
+                train.reserve(n - val.size());
+                for (int i = 0; i < n; ++i) {
+                    if (!is_val[i]) train.push_back(i);
+                }
 
+                // populating training and validation sets
+                matrix_t X_train(train.size(), d), X_val(val.size(), d);
+                matrix_t y_train(train.size(), 1), y_val(val.size(), 1);
+                for (std::size_t i = 0; i < train.size(); ++i) {
+                    X_train.row(i) = X_all.row(train[i]);
+                    y_train(i, 0) = y_all(train[i], 0);
+                }
+                for (std::size_t i = 0; i < val.size(); ++i) {
+                    X_val.row(i) = X_all.row(val[i]);
+                    y_val(i, 0) = y_all(val[i], 0);
+                }
+
+                model_->solver_.analyze_data(X_train, y_train, vector_t::Ones(train.size()).asDiagonal());
+                model_->fit(lam);
+                vector_t y_hat = model_->solver_.eval_basis_at(X_val) * model_->solver_.f();
+
+                weighted_mse += static_cast<double>(val.size()) * mse(y_hat, y_val.col(0));   // pooled over all obs
+                total_val += val.size();
             }
-
+            const double score = weighted_mse / static_cast<double>(total_val);   // total_val == n, folds partition (without buffer)
+            mse_cache_[lambda_vec] = score;
+            return score;
         }
-        
-        private:
-
-        SRPDE* model_;
-        int k_, seed_, n_;
+       private:
+        using mse_cache_t =
+          std::unordered_map<std::array<double, StaticInputSize>, double,
+                             internals::std_array_hash<double, StaticInputSize>>;
+        SRPDE* model_ = nullptr;
+        matrix_t locs_;
+        int k_ = 5, seed_ = 0, n_ = 0;
         std::vector<std::vector<int>> folds_;
-
+        mse_cache_t mse_cache_;
     };
+
+    cv_t cv(const matrix_t& locs, int k = 5, int seed = random_seed) { return cv_t(this, locs, k, seed, false); }
+    cv_t block_cv(const matrix_t& locs, int grid = 4, double buffer = -1.0, int seed = random_seed) {
+        return cv_t(this, locs, grid, seed, true, buffer);
+    }
 
     struct fs_REML {
         std::pair<double, double> compute_fs_REML(double lambda0, SRPDE& model, int r, int seed, 
