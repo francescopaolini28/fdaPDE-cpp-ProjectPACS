@@ -125,7 +125,7 @@ class SRPDE {
             
             double rss = (model_->fitted() - model_->response()).squaredNorm();
             double edf = edf_cache_.at(lambda_vec);
-            double dor = n_ - (q_ + edf);   // residual degrees of freedom, trace of (I - S)
+            double dor = n_ - edf;   // residual degrees of freedom, trace of (I - S)
             criterion_data data{ static_cast<double>(n_), static_cast<double>(q_), rss, edf, dor };
             return compute_gcv(data);
         }
@@ -188,7 +188,7 @@ class SRPDE {
             
             double rss = (model_->fitted() - model_->response()).squaredNorm();
             double edf = edf_cache_.at(lambda_vec);
-            double dor = n_ - (q_ + edf);   // residual degrees of freedom, trace of (I - S)
+            double dor = n_ - edf;   // residual degrees of freedom, trace of (I - S)
             criterion_data data{ static_cast<double>(n_), static_cast<double>(q_), rss, edf, dor };
             return compute_rcv(data);
         }
@@ -250,7 +250,7 @@ class SRPDE {
             
             double rss = (model_->fitted() - model_->response()).squaredNorm();
             double edf = edf_cache_.at(lambda_vec);
-            double dor = n_ - (q_ + edf);   // residual degrees of freedom, trace of (I - S)
+            double dor = n_ - edf;   // residual degrees of freedom, trace of (I - S)
             criterion_data data{ static_cast<double>(n_), static_cast<double>(q_), rss, edf, dor };
             return compute_gfaic(data);
         }
@@ -312,7 +312,7 @@ class SRPDE {
             
             double rss = (model_->fitted() - model_->response()).squaredNorm();
             double edf = edf_cache_.at(lambda_vec);
-            double dor = n_ - (q_ + edf);   // residual degrees of freedom, trace of (I - S)
+            double dor = n_ - edf;   // residual degrees of freedom, trace of (I - S)
             criterion_data data{ static_cast<double>(n_), static_cast<double>(q_), rss, edf, dor };
             return compute_improvedaic(data);
         }
@@ -364,7 +364,7 @@ class SRPDE {
                     edf = edf_cache_.at(lam_vec);
                 }
                 double rss = (model_->fitted() - model_->response()).squaredNorm();
-                double dor = n_ - (q_ + edf);
+                double dor = n_ - edf;
                 // gcv is the criterion chosen to select lambda_pilot
                 double gcv = (n_ / (dor * dor)) * rss;
                 if (gcv < min_gcv) {
@@ -377,7 +377,7 @@ class SRPDE {
             model_->fit(best_lam);
             std::array<double, StaticInputSize> best_lam_vec{best_lam};
             double traceS = edf_cache_.at(best_lam_vec);
-            sigma2_hat_ = best_rss / (n_ - traceS - q_);
+            sigma2_hat_ = best_rss / (n_ - traceS);
         }
         
         cp_t() noexcept = default;
@@ -403,7 +403,7 @@ class SRPDE {
             }
             double rss = (model_->fitted() - model_->response()).squaredNorm();
             double edf = edf_cache_.at(lambda_vec);
-            double dor = n_ - (q_ + edf);   // residual degrees of freedom, trace of (I - S)
+            double dor = n_ - edf;   // residual degrees of freedom, trace of (I - S)
             double sigma2_hat = 0.0;
             if (sigma2_hat_.has_value()) {
                 sigma2_hat = sigma2_hat_.value();
@@ -445,7 +445,7 @@ class SRPDE {
             double n, q, rss, edf, dor, edf_SS, sigma2_hat;
         };
 
-        inline double compute_pse(const criterion_data& d) const { return d.sigma2_hat * (1.0 + (d.q + d.edf_SS)/d.n) + d.rss/d.n; }
+        inline double compute_pse(const criterion_data& d) const { return d.sigma2_hat * (1.0 + d.edf_SS/d.n) + d.rss/d.n; }
         
         void compute_sigmaHat () {
             fdapde_assert(lambda_grid_.size() > 0);
@@ -463,7 +463,7 @@ class SRPDE {
                     edf = edf_cache_.at(lam_vec);
                 }
                 double rss = (model_->fitted() - model_->response()).squaredNorm();
-                double dor = n_ - (q_ + edf);
+                double dor = n_ - edf;
                 // gcv is the criterion chosen to select lambda_pilot
                 double gcv = (n_ / (dor * dor)) * rss;
                 if (gcv < min_gcv) {
@@ -483,7 +483,7 @@ class SRPDE {
             } else {
                 traceSS = edf_SS_cache_.at(best_lam_vec);
             }
-            sigma2_hat_ = best_rss / (n_ - q_ - 2*traceS + traceSS);
+            sigma2_hat_ = best_rss / (n_ - 2*traceS + traceSS);
         }
 
         //Constructors
@@ -523,7 +523,7 @@ class SRPDE {
     
             double rss = (model_->fitted() - model_->response()).squaredNorm();
             double edf = edf_cache_.at(lambda_vec);
-            double dor = n_ - (q_ + edf);   // residual degrees of freedom, trace of (I - S)
+            double dor = n_ - edf;   // residual degrees of freedom, trace of (I - S)
             double sigma2_hat = 0.0;
             if (sigma2_hat_.has_value()) {
                 sigma2_hat = sigma2_hat_.value();
@@ -544,7 +544,7 @@ class SRPDE {
         edf_cache_t edf_SS_cache_;
         // stochastic edf approximation parameter
         int r_, seed_;      
-        vector_t lambda_grid_;
+        std::vector<double> lambda_grid_;   // era vector_t: un vettore Eigen non si costruisce da std::vector
         std::optional<double> sigma2_hat_ = std::nullopt;
     };
     
@@ -574,6 +574,9 @@ class SRPDE {
               seed_(seed == random_seed ? static_cast<int>(std::random_device()()) : seed),
               n_(static_cast<int>(locs.rows())) {
             fdapde_assert(model_ != nullptr && n_ == static_cast<int>(model_->response().rows()));
+            y_ = model_->response();   // dati completi, salvati una volta
+            q_ = model_->n_covs();
+            if (q_ > 0) { Xcov_ = model_->design_matrix(); }
             if (block) {
                 fdapde_assert(locs_.cols() >= 2 && k >= 2 && k * k <= n_);
                 k_block_split(k, buffer);   
@@ -615,7 +618,7 @@ class SRPDE {
             //
 
 
-            fdapde_assert(buffer < 0.0 && buffer >= 1.0);  // proportion of the length of the edge I want to cut from training
+            fdapde_assert(buffer < 1.0);   // buffer < 0 = nessun buffer (prima era sempre falso)
 
             
             const double x0 = locs_.col(0).minCoeff(), y0 = locs_.col(1).minCoeff();
@@ -640,6 +643,12 @@ class SRPDE {
 
         double mse(const vector_t& x, const vector_t& y) const { return (x - y).squaredNorm() / x.size(); }
 
+        // carica nel solver locazioni, risposta e (se ci sono) covariate
+        void load_(const matrix_t& locs, const matrix_t& y, const matrix_t& X) {
+            if (q_ > 0) { model_->solver_.analyze_data(locs, y, X, vector_t::Ones(locs.rows()).asDiagonal()); }
+            else        { model_->solver_.analyze_data(locs, y, vector_t::Ones(locs.rows()).asDiagonal()); }
+        }
+
         template <typename InputType_>
             requires(internals::is_subscriptable<InputType_, int>)
         double operator()(const InputType_& lambda) {
@@ -653,10 +662,9 @@ class SRPDE {
             const double lam = lambda_vec[0];
 
             const matrix_t& X_all = locs_;
-            const matrix_t y_all = model_->response();
+            const matrix_t& y_all = y_;   // era model_->response(): dopo il primo lambda conteneva solo un fold
             const int n = n_;
             const Eigen::Index d = X_all.cols();
-            model_->solver_.analyze_data(X_all, y_all, vector_t::Ones(n).asDiagonal());
 
             double weighted_mse = 0.0;
             std::size_t total_val = 0;
@@ -674,22 +682,27 @@ class SRPDE {
                 // populating training and validation sets
                 matrix_t X_train(train.size(), d), X_val(val.size(), d);
                 matrix_t y_train(train.size(), 1), y_val(val.size(), 1);
+                matrix_t W_train(train.size(), q_), W_val(val.size(), q_);   // covariate
                 for (std::size_t i = 0; i < train.size(); ++i) {
                     X_train.row(i) = X_all.row(train[i]);
                     y_train(i, 0) = y_all(train[i], 0);
+                    if (q_ > 0) W_train.row(i) = Xcov_.row(train[i]);
                 }
                 for (std::size_t i = 0; i < val.size(); ++i) {
                     X_val.row(i) = X_all.row(val[i]);
                     y_val(i, 0) = y_all(val[i], 0);
+                    if (q_ > 0) W_val.row(i) = Xcov_.row(val[i]);
                 }
 
-                model_->solver_.analyze_data(X_train, y_train, vector_t::Ones(train.size()).asDiagonal());
+                load_(X_train, y_train, W_train);
                 model_->fit(lam);
                 vector_t y_hat = model_->solver_.eval_basis_at(X_val) * model_->solver_.f();
+                if (q_ > 0) y_hat += W_val * model_->solver_.beta();   // previsione = campo + W beta
 
                 weighted_mse += static_cast<double>(val.size()) * mse(y_hat, y_val.col(0));   // pooled over all obs
                 total_val += val.size();
             }
+            load_(locs_, y_, Xcov_);   // il modello torna con tutti i dati
             const double score = weighted_mse / static_cast<double>(total_val);   // total_val == n, folds partition (without buffer)
             mse_cache_[lambda_vec] = score;
             return score;
@@ -700,6 +713,8 @@ class SRPDE {
                              internals::std_array_hash<double, StaticInputSize>>;
         SRPDE* model_ = nullptr;
         matrix_t locs_;
+        matrix_t y_, Xcov_;   // risposta e covariate complete
+        int q_ = 0;           // numero di covariate
         int k_ = 5, seed_ = 0, n_ = 0;
         std::vector<std::vector<int>> folds_;
         mse_cache_t mse_cache_;
@@ -710,54 +725,56 @@ class SRPDE {
         return cv_t(this, locs, grid, seed, true, buffer);
     }
 
-    struct fs_REML {
-        std::pair<double, double> compute_fs_REML(double lambda0, SRPDE& model, int r, int seed, 
-            double tol, int max_it, double lambda_max) const{                            
-            
-            Eigen::VectorXd z = model.response();  // z
+    // Fellner-Schall per la REML (Wood & Fasiolo 2017; slide Panzeri), in notazione Arnone:
+    struct fs_reml_t {
+        fs_reml_t() noexcept = default;
+        fs_reml_t(SRPDE* model, int r = 100, int seed = random_seed, double tol = 1e-6, int max_it = 50,
+                  double lambda_max = 1e2) :
+            model_(model), r_(r), seed_(seed), tol_(tol), max_it_(max_it), lambda_max_(lambda_max) { }
+
+        std::pair<double, double> compute_fs_REML(double lambda0) const {
+            SRPDE& model = *model_;                    
+            Eigen::VectorXd z = model.response();      // z
             double lambda = lambda0;
 
-            for (int i = 0; i < max_it; ++i) {
-
+            for (int i = 0; i < max_it_; ++i) {
                 model.fit(lambda);
+                Eigen::VectorXd zhat = model.fitted();                               // ẑ = Wβ̂ + Ψf̂
+                double rss = (zhat - z).squaredNorm();                               // ‖ẑ − z‖²
+                Eigen::VectorXd fn = zhat;
+                if (model.n_covs() > 0) fn -= model.design_matrix() * model.beta();  // tolgo Wβ̂: fn = Ψf̂
+                double ftPf = fn.dot(z - zhat) / lambda;                             // f̂ᵀPf̂
 
-                Eigen::VectorXd zhat = model.fitted();                          //ẑ = Wβ̂ + Ψf̂ 
-                double rss = (zhat - z).squaredNorm();                          // ‖fitted − z‖²
-                Eigen::VectorXd fn = zhat;                                          //f̂n = ẑ                 
-                if (model.n_covs() > 0) fn -= model.design_matrix() * model.beta(); // f̂n = Ψf̂ (no covariates)
-                double ftPf = fn.dot(z - zhat) / lambda;                          // f̂ᵀPf̂
-                
-                double edf = model.edf(r, seed);                               // trS
-                double dor = model.n_obs() - model.n_covs() - edf;            // dor = n − q − trS
-                if (dor <= 0.0) { lambda *= 10.0; continue; }                 
-                double sigma2_hat = rss / dor;                                // σ̂² = rss / dor
+                double edf = model.edf(r_, seed_);                                   // tr S
+                double dor = model.n_obs() - edf;                   // n − q − tr S
+                if (dor <= 0.0) { lambda = std::min(10.0 * lambda, lambda_max_); continue; }
+                double sigma2_hat = rss / dor;
 
-                if (!(ftPf > 0.0) || edf - 1.0 <= 0.0) {    // numero non valido
-                    lambda = lambda_max;
-                    break;
-                }
-                double lambda_new = std::min(sigma2_hat * (edf - 1.0) / ftPf, lambda_max);
-
-                if (std::abs(std::log(lambda_new) - std::log(lambda)) < tol) {
-                    lambda = lambda_new;
-                    break;
-                }
-                
+                if (!(ftPf > 0.0) || edf - model.n_covs() - 1.0 <= 0.0) { lambda = lambda_max_; break; }   // numero non valido
+                double lambda_new = std::min(sigma2_hat * (edf - model.n_covs() - 1.0) / ftPf, lambda_max_);
+                if (std::abs(std::log(lambda_new) - std::log(lambda)) < tol_) { lambda = lambda_new; break; }
                 lambda = lambda_new;
-
             }
 
-            model.fit(lambda);     // fitto col lambda finale
-            double rss = (model.fitted() - z).squaredNorm();               // ‖fitted − z‖²
-            double edf = model.edf(r, seed);                               // trS
-            double dor = model.n_obs() - model.n_covs() - edf;
-            double sigma2_hat = rss / dor;                                // σ̂² = rss / dor
-            return std::make_pair(lambda, sigma2_hat);
-            
+            model.fit(lambda);                                                       // fit col lambda finale
+            double rss = (model.fitted() - z).squaredNorm();
+            double edf = model.edf(r_, seed_);
+            double dor = model.n_obs() - edf;
+            return std::make_pair(lambda, rss / dor);
         }
+       private:
+        SRPDE* model_ = nullptr;
+        int r_ = 100, seed_ = random_seed;
+        double tol_ = 1e-6;
+        int max_it_ = 50;
+        double lambda_max_ = 1e2;
     };
 
-    fs_REML fs_reml() { return fs_REML{}; }
+    fs_reml_t fs_reml() { return fs_reml_t(this); }
+    fs_reml_t fs_reml(int r, int seed) { return fs_reml_t(this, r, seed); }
+    fs_reml_t fs_reml(int r, int seed, double tol, int max_it, double lambda_max) {
+        return fs_reml_t(this, r, seed, tol, max_it, lambda_max);
+    }
 
 
        
