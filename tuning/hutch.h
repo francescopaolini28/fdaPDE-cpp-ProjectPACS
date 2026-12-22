@@ -32,15 +32,12 @@ namespace internals {
 template <LinearOperator Op>
 
 class Hutch {
-
     using matrix_t = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic>;
-    
     public:
 
     Hutch() noexcept = default;
     Hutch(const Op& A, int r = 100, int seed = random_seed) : r_(r), seed_(seed == random_seed ? std::random_device()() : seed) { compute(A); }
     Hutch(int r, int seed = random_seed) noexcept : r_(r), seed_(seed == random_seed ? std::random_device()() : seed) { }
-
     
     void compute(const Op& A) const {
         const int n_ = A.rows();
@@ -52,16 +49,13 @@ class Hutch {
             for (int i = 0; i < n_; ++i) {
                 for (int j = 0; j < r_; ++j) { (*Us_)(i, j) = rademacher(rng); }
             }
-        }
-        
+        }  
         matrix_t SU = A.apply(*Us_); 
         trace_est_ = ((*Us_).cwiseProduct(SU)).sum() / r_;  
         return;
     }
 
     double trace() const { return trace_est_; }
-
-
     private:
     int r_ = 100;
     int seed_ = 0;
@@ -70,7 +64,6 @@ class Hutch {
     mutable double trace_est_ = 0.0;
 
 };
-
 
 // Deduction guide
 template <LinearOperator Op>
@@ -84,7 +77,5 @@ Hutch(const Op&, int, int) -> Hutch<Op>;
 
 } // namespace internals
 } // namesspace fdapde
-
-
 
 #endif //__HUTCHINSON_H__

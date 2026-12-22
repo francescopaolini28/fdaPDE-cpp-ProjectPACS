@@ -41,15 +41,12 @@ class Xtrace{
     Xtrace(const Op& A, int r = 100, int seed = random_seed) : r_(r), seed_(seed == random_seed ? std::random_device()() : seed) { compute(A); }
     Xtrace(int r, int seed = random_seed) noexcept : r_(r), seed_(seed == random_seed ? std::random_device()() : seed) { }
 
-
     void compute(const Op& A) const {
         const int n = A.rows();
         const int m = (r_ / 2) * 2; 
         const int p = m / 2;
         fdapde_assert(p > 0 && "Xtrace requires r >= 2");
-
         if (!O_.has_value() || O_->rows() != n || O_->cols() != p) {
-
             std::mt19937 rng(seed_);
             rademacher_distribution rademacher;
             O_ = matrix_t(n, p);
@@ -58,11 +55,7 @@ class Xtrace{
                     (*O_)(i, j) = rademacher(rng);
                 }
             }       
-            
-        
-        
         }
-
         matrix_t Y = A.apply(*O_);
         Eigen::HouseholderQR<matrix_t> qr(Y);
         matrix_t Q = qr.householderQ() * matrix_t::Identity(n, p);
@@ -91,14 +84,12 @@ class Xtrace{
 
     // observer
     double trace() const { return trace_est_; }
-    
 
     private:
     int r_ = 100, seed_ = 0;
     mutable std::optional<matrix_t> O_;
     mutable double trace_est_ = 0.0;
 };
-
 
 template <LinearOperator Op> 
 Xtrace(const Op&) -> Xtrace<Op>;
@@ -107,11 +98,9 @@ Xtrace(const Op&, int) -> Xtrace<Op>;
 template <LinearOperator Op> 
 Xtrace(const Op&, int, int) -> Xtrace<Op>;
 
-
 //XNysTrace
 template <LinearOperator Op>
 class XNysTrace{
-    
     public:
 
     XNysTrace() noexcept = default;
@@ -122,7 +111,6 @@ class XNysTrace{
         const int n = static_cast<int>(A.rows());
         const int m = r_;
         fdapde_assert(m > 0 && "XNysTrace requires r >= 1");
-
         if (!O_.has_value() || O_->rows() != n || O_->cols() != m) {
             std::mt19937 rng(seed_);
             rademacher_distribution rademacher;
@@ -131,36 +119,25 @@ class XNysTrace{
                 for (int j = 0; j < m; ++j)
                     (*O_)(i, j) = rademacher(rng);
         }
-
         matrix_t Y = A.apply(*O_);
-        const double nu = std::numeric_limits<double>::epsilon() * Y.norm()
-                        / std::sqrt(static_cast<double>(n));
+        const double nu = std::numeric_limits<double>::epsilon() * Y.norm() / std::sqrt(static_cast<double>(n));
         Y += nu * (*O_);
-
         Eigen::HouseholderQR<matrix_t> qr(Y);
         matrix_t Q = qr.householderQ() * matrix_t::Identity(n, m);
         matrix_t R = qr.matrixQR().topRows(m).template triangularView<Eigen::Upper>();
-
         matrix_t H = (*O_).transpose() * Y;
         H = 0.5 * (H + H.transpose());
         Eigen::LLT<matrix_t> llt(H);
         matrix_t C = llt.matrixL().transpose();
-        matrix_t Cinv = C.template triangularView<Eigen::Upper>()
-                            .solve(matrix_t::Identity(m, m));
+        matrix_t Cinv = C.template triangularView<Eigen::Upper>().solve(matrix_t::Identity(m, m));
         matrix_t B = R * Cinv;
-
         Eigen::HouseholderQR<matrix_t> qrO(*O_);
         matrix_t QQ = qrO.householderQ() * matrix_t::Identity(n, m);
         matrix_t RR = qrO.matrixQR().topRows(m).template triangularView<Eigen::Upper>();
-
-
         matrix_t WW = QQ.transpose() * *O_;
-        matrix_t RRinvT = RR.template triangularView<Eigen::Upper>()
-                              .solve(matrix_t::Identity(m, m)).transpose();
-
+        matrix_t RRinvT = RR.template triangularView<Eigen::Upper>().solve(matrix_t::Identity(m, m)).transpose();
         matrix_t SS = RRinvT;
         for (int i = 0; i < m; ++i) SS.col(i).normalize();
-
         std::vector<double> scale(m);
         for (int i = 0; i < m; ++i) {
             double norm_ww_i = WW.col(i).norm();
@@ -168,11 +145,9 @@ class XNysTrace{
             scale[i] = (n - m + 1.0) /
                        (n - norm_ww_i * norm_ww_i + std::pow(std::abs(d_i), 2));
         }
-
         matrix_t W = Q.transpose() * *O_;
         matrix_t Hinv = llt.solve(matrix_t::Identity(m, m));
         matrix_t BCinvT = B * Cinv.transpose();
-
         matrix_t S_mat(m, m);
         for (int i = 0; i < m; ++i)
             S_mat.col(i) = BCinvT.col(i) * (1.0 / std::sqrt(Hinv(i, i)));
@@ -188,9 +163,6 @@ class XNysTrace{
         }
         trace_est_ = trace_est / static_cast<double>(m);
     }
-
-    
-
     // observer
     double trace() const { return trace_est_; }
 
@@ -209,7 +181,5 @@ XNysTrace(const Op&, int, int) -> XNysTrace<Op>;
 
 } // namespace internals
 } // namespace fdapde
-
-
 
 #endif //__XTRACE_H__

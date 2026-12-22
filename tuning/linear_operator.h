@@ -16,7 +16,6 @@
 
 #ifndef __LINEAR_OPERATOR_H__
 #define __LINEAR_OPERATOR_H__
-
 #include <cassert>
 #include <concepts>
 #include <utility>
@@ -44,7 +43,7 @@ concept TransposableOperator = LinearOperator<T>
   && requires(const T& op, const vector_t& v, const matrix_t& M) {
       { op.apply_transpose(v) } -> std::convertible_to<matrix_t>;
       { op.apply_transpose(M) } -> std::convertible_to<matrix_t>;
-  };
+};
 
 // A * B
 template <LinearOperator A, LinearOperator B>
@@ -70,7 +69,7 @@ class ProductOp {
 template <TransposableOperator A>
 class TransposeOp {
     A a_;
-   public:
+    public:
     explicit TransposeOp(A a) : a_(std::move(a)) { }
     Eigen::Index rows() const { return a_.cols(); }
     Eigen::Index cols() const { return a_.rows(); }

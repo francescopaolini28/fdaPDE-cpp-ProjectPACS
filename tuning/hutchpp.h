@@ -23,7 +23,6 @@
 #include "linear_operator.h"
 #include "./fdaPDE/src/models/header_check.h"
 
-
 namespace fdapde {
 namespace internals {
 
@@ -35,13 +34,11 @@ template <LinearOperator Op>
 class Hutchpp {
     
     public:
-
     using matrix_t = Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic>;
 
     Hutchpp() noexcept = default;
     Hutchpp(const Op& A, int r = 100, int seed = random_seed) : r_(r), seed_(seed == random_seed ? std::random_device()() : seed) { compute(A); }
     Hutchpp(int r, int seed = random_seed) noexcept : r_(r), seed_(seed == random_seed ? std::random_device()() : seed) { }
-
     
     void compute(const Op& A) const {
         const int n = A.rows();
@@ -77,10 +74,8 @@ class Hutchpp {
         return;
     }
 
-
     // observer
     double trace() const { return trace_est_; }
-
     private:
     int r_ = 100, seed_ = 0;
     mutable std::optional<matrix_t> H_, G_;
@@ -88,14 +83,11 @@ class Hutchpp {
 
 };
 
-
 template <LinearOperator Op> Hutchpp(const Op&) -> Hutchpp<Op>;
 template <LinearOperator Op> Hutchpp(const Op&, int) -> Hutchpp<Op>;
 template <LinearOperator Op> Hutchpp(const Op&, int, int) -> Hutchpp<Op>;
 
 } // namespace internals
 } // namespace fdapde
-
-
 
 #endif //__HUTCHINSONPP_H__
